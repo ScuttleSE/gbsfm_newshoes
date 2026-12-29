@@ -38,8 +38,5 @@ shoes_apikey = _env('SHOES_APIKEY')
 #Wolfram alpha token
 wa_token = _env('WA_TOKEN')
 
-#Base URL of the service that runs the !restart* scripts
-controller_url = _env('CONTROLLER_URL', 'http://controller')
-
 #Optional cookies file for yt-dlp (used if it exists)
 ytdl_cookiefile = _env('YTDL_COOKIEFILE', '/data/cookies.txt')
