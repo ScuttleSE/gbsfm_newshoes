@@ -10,6 +10,8 @@ import json
 import yt_dlp
 import os
 import glob
+import random
+import string
 
 #Defining database connection
 db = MySQLdb.connect(host=config.mysql_dbhost, user=config.mysql_user, passwd=config.mysql_passwd, db=config.mysql_db, charset="utf8")
@@ -370,6 +372,10 @@ def gbsfm_query( query_type, user_gbsfmid, querystring ):
 def gbsfm_play( query_type, user_gbsfmid, user_apikey, user_longuid, query_string ):
     songlist = gbsfm_query(query_type, user_gbsfmid, query_string)
     if len(songlist) > 0:
+        #Fallback if every song in the list is rejected
+        add_success = 0
+        str_addmessage = "Sorry " + user_longuid + ", none of the matching dongs could be added."
+        added_songid = 0
         for song in songlist:
             #Try to add the songs in the list, bail when one succeeds
             add_success, add_msg = gbsfm_addsong(user_gbsfmid, user_apikey, song[0])
@@ -552,7 +558,7 @@ def gbsfm_vote ( vote, user_gbsfmid, user_apikey ):
         votemode = 'advanced_macro'
     #Vote doesn't comply, return errormessage
     else:
-        print('fart')
+        return False, "Voting failed. Try @v <1-5 or macro>, or @v #<songid> <1-5 or macro>"
 
     #Get currently playing song
     song_id, songtitle, artist, album = gbsfm_nowplaying()
@@ -661,7 +667,7 @@ def gbsfm_streampw( getorset ):
         streampw = query.fetchone()
         passwordstring = 'The livestream-password is: ' + streampw[0]
     elif getorset == 'set':
-        streampw = streampw.join(random.choice(string.ascii_lowercase + string.ascii_uppercase + string.digits) for _ in range(10))
+        streampw = ''.join(random.choice(string.ascii_lowercase + string.ascii_uppercase + string.digits) for _ in range(10))
         query = db.cursor()
         query.execute ("UPDATE playlist_settings SET `value`=%s WHERE `key`='stream_password'", (streampw,))
         db.commit()
@@ -725,7 +731,7 @@ def gbsfm_reactionvote( vote_emoji, message_id, discord_userid_long ):
             fav_request.close()
             fav_result = fav_result.decode("utf8")
             voteresult = 'fav'
-            votestring = user_longuid + ' added ' + song[0][2] + ' by ' + song[0][2] + ' to favourites'
+            votestring = user_longuid + ' added ' + song[0][2] + ' by ' + song[0][1] + ' to favourites'
         except urllib.error.HTTPError as error:
             print(error.code)
             print(error.read())
@@ -744,7 +750,7 @@ def gbsfm_reactionvote( vote_emoji, message_id, discord_userid_long ):
             avgvote = query.fetchone()
             print(avgvote[0])
             voteresult = 'vote'
-            votestring = user_longuid + ' voted ' + str(votenumber) + ' on ' + song[0][2] + ' by ' + song[0][2] + '. It now has an average vote of ' + str(avgvote[0])
+            votestring = user_longuid + ' voted ' + str(votenumber) + ' on ' + song[0][2] + ' by ' + song[0][1] + '. It now has an average vote of ' + str(avgvote[0])
         except urllib.error.HTTPError as error:
             print(error.code)
             print(error.read())
