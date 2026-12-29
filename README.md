@@ -18,8 +18,15 @@ reaches the `mariadb` container by name.
 
 All settings live in `.env` and are read by `config.py`; don't put secrets in `config.py`.
 
-To pick up new code or a newer yt-dlp (YouTube breaks it regularly), rebuild:
+To pick up new code:
 
 ```sh
-git pull && docker compose build --pull && docker compose up -d
+git pull && docker compose up -d --build
+```
+
+To update yt-dlp (YouTube breaks it regularly), rebuild without the cache, since
+Docker otherwise reuses the old pip install:
+
+```sh
+docker compose build --pull --no-cache && docker compose up -d
 ```

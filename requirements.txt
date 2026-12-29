@@ -1,8 +1,12 @@
-discord.py
-mysqlclient
-musicbrainzngs
-coverpy
-wolframalpha
+# Pinned to the versions running in production, so rebuilding to update yt-dlp
+# doesn't silently upgrade everything else. Bump these deliberately.
+discord.py==2.7.1
+mysqlclient==2.3.2
+musicbrainzngs==0.7.1
+coverpy==0.0.4
+wolframalpha==5.1.4
+
+# Deliberately unpinned: YouTube breaks old yt-dlp versions regularly.
 # default: yt-dlp-ejs (YouTube JS challenges), brotli, websockets, mutagen, ...
 # curl-cffi: browser impersonation, needed by some extractors
 yt-dlp[default,curl-cffi]

@@ -32,7 +32,7 @@ def playingquestion():
         except:
             artwork = "https://img.gbs.fm/noSu9/" + random.choice(dickbutts)
 
-    get_art = urllib.request.urlopen(artwork)
+    get_art = urllib.request.urlopen(artwork, timeout=30)
     artwork=get_art.geturl()
     textreply = search_art_artist + " (" + search_art_album + ") - " + search_art_song
     return artwork, textreply, song_id

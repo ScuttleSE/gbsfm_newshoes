@@ -12,6 +12,13 @@ import os
 import glob
 import random
 import string
+import calendar
+
+#Seconds to wait for gbs.fm and other HTTP services before giving up
+HTTP_TIMEOUT = 30
+
+#Longest clip !ytdl accepts, in seconds
+YTDL_MAX_DURATION = 15 * 60
 
 #Defining database connection
 db = MySQLdb.connect(host=config.mysql_dbhost, user=config.mysql_user, passwd=config.mysql_passwd, db=config.mysql_db, charset="utf8")
@@ -28,7 +35,7 @@ def check_float(potential_float):
 def gbsfm_addsong( userid, apikey, songid ):
     addsong_url = config.gbsfm_baseurl + "/api/add?userid=" + str(userid) + "&key=" + apikey + "&songid=" + str(songid)
     try:
-        addsong_request = urllib.request.urlopen(addsong_url)
+        addsong_request = urllib.request.urlopen(addsong_url, timeout=HTTP_TIMEOUT)
         addsong_result = addsong_request.read()
         addsong_request.close()
         addsong_result = addsong_result.decode("utf8")
@@ -472,9 +479,10 @@ def gbsfm_when ( user_gbsfmid ):
     until_next = 0
     dongfound = 0
     result = 0
+    when_playtime_current_playing = 0
     if len(playlistentries) < 1:
-        result = 1
-        responsemessage = "There's only one dong in the playlist..."
+        result = 5
+        responsemessage = "No song in the playlist!"
     else:
         for playlistnumber in playlistentries:
             when_songid = playlistnumber[0]
@@ -487,8 +495,9 @@ def gbsfm_when ( user_gbsfmid ):
                 break
             if str(when_playing) == "1":
                 when_playtime_current_playing = playlistnumber[4]
-                when_playtime = time.mktime(when_playtime.timetuple())
-                when_playtime_now = int(time.time()) - 3600 #DST bodge
+                #playtime is stored in UTC, so convert it as UTC (independent of the container's TZ)
+                when_playtime = calendar.timegm(when_playtime.timetuple())
+                when_playtime_now = int(time.time())
                 when_playtime_diff = when_playtime_now - when_playtime
                 when_playtime_diff = when_length - when_playtime_diff
                 if when_playtime_diff > 1:
@@ -509,8 +518,8 @@ def gbsfm_when ( user_gbsfmid ):
                 responsemessage = "Your dong is next, hurry!" + "\n" + responsemessage
         else:
             result = 5
-            responsemessage = "No song in the playlist!"
-    return result, responsemessage # result = 1=only one song, 2=dong playing is mine, 3=dong is next, 4=normal, 5=no song
+            responsemessage = "You don't have any dongs in the playlist."
+    return result, responsemessage # result = 1=(unused), 2=dong playing is mine, 3=dong is next, 4=normal, 5=no song
 
 def gbsfm_vote ( vote, user_gbsfmid, user_apikey ):
     votesuccess = False
@@ -652,7 +661,7 @@ def gbsfm_vote ( vote, user_gbsfmid, user_apikey ):
         if len(str(extra_message)) > 1:
             returnmessage = extra_message + "\n" + returnmessage
         voteurl = config.gbsfm_baseurl + '/api/vote?userid=' + str(user_gbsfmid) + '&key=' + user_apikey + '&songid=' + str(song_id) + '&vote=' + str(votenumber)
-        vote_request = urllib.request.urlopen(voteurl)
+        vote_request = urllib.request.urlopen(voteurl, timeout=HTTP_TIMEOUT)
         vote_request.close()
     else:
         returnmessage = "Voting failed. What did you dooooooo?!"
@@ -726,7 +735,7 @@ def gbsfm_reactionvote( vote_emoji, message_id, discord_userid_long ):
     if votenumber == 'fav':
         favurl = config.gbsfm_baseurl + "/api/favourite?userid=" + str(user_gbsfmid) + "&key=" + user_apikey + "&songid=" + str(queryresult[2])
         try:
-            fav_request = urllib.request.urlopen(favurl)
+            fav_request = urllib.request.urlopen(favurl, timeout=HTTP_TIMEOUT)
             fav_result = fav_request.read()
             fav_request.close()
             fav_result = fav_result.decode("utf8")
@@ -740,7 +749,7 @@ def gbsfm_reactionvote( vote_emoji, message_id, discord_userid_long ):
     elif votenumber > 0:
         voteurl = config.gbsfm_baseurl + "/api/vote?userid=" + str(user_gbsfmid) + "&key=" + user_apikey + "&songid=" + str(queryresult[2]) + "&vote=" + str(votenumber)
         try:
-            vote_request = urllib.request.urlopen(voteurl)
+            vote_request = urllib.request.urlopen(voteurl, timeout=HTTP_TIMEOUT)
             vote_result = vote_request.read()
             vote_request.close()
             vote_result = vote_result.decode("utf8")
@@ -762,59 +771,78 @@ def gbsfm_reactionvote( vote_emoji, message_id, discord_userid_long ):
 #Downloads song from youtube, then uploads it to gbsfm
 def gbsfm_ytdlsong( userid, apikey, youtubeclip ):
     upload_url = config.gbsfm_baseurl + "/api/upload?userid=" + str(userid) + '&key=' + apikey
-    headers = {'Accept': '*/*', 'Content-Type': 'application/x-www-form-urlencoded'}
     tempfilename = '/tmp/ytdlfile.' + str(int(time.time()))
-    filename = ''
-    input = None
+
+    #Refuse clips that are too long (or of unknown length, like live streams) before downloading
+    rejected = []
+    def length_filter(info, *, incomplete):
+        duration = info.get('duration')
+        if duration is None:
+            if incomplete:
+                return None #Not known yet, yt-dlp asks again with the full info
+            rejected.append("I can't tell how long that clip is, so I won't download it (live streams don't work).")
+            return 'unknown duration'
+        if duration > YTDL_MAX_DURATION:
+            duration = int(duration)
+            rejected.append(f"that clip is {duration // 60}:{duration % 60:02d} long. The limit is {YTDL_MAX_DURATION // 60} minutes.")
+            return 'too long'
+        return None
+
     ydl_opts = {
         'outtmpl': tempfilename,
         'format': 'bestaudio/best',
+        'match_filter': length_filter,
+        'playlist_items': '1', #For playlist links, only take the first clip
+        'max_filesize': 200 * 1024 * 1024,
+        'socket_timeout': HTTP_TIMEOUT,
         'postprocessors': [{
             'key': 'FFmpegExtractAudio'
         }],
         'js_runtimes': {'node': {'path': '/usr/bin/node'}},
         'remote_components': ['ejs:github']
-        # 'username': 'oauth2',
-        # 'password': ''
     }
     if os.path.isfile(config.ytdl_cookiefile):
         ydl_opts['cookiefile'] = config.ytdl_cookiefile
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(youtubeclip, download=True)
 
-    cliptitle = info['title'] + '.' + info['ext']
-    cliplength = info['duration']
-
-    # ytdlp extracts audio after download now, so open with wildcard (unknown extension)
-    for filename in glob.glob(tempfilename + '.*'):
-        with open(filename, "rb") as f:
-            input = f.read()
-        break
-
-    # support the case where there's no audio extraction
-    if input is None:
-        with open(tempfilename, "rb") as f:
-            input = f.read()
-
-    filedata = base64.urlsafe_b64encode(input).decode('ascii')
-    filedata = dict(filename=cliptitle, filecontents=filedata)
-    filedata = urllib.parse.urlencode(filedata)
-    filedata = filedata.encode('utf-8')
-    request = urllib.request.Request(upload_url, data=filedata, method='POST')
     try:
-        urllib.request.urlopen(request)
-        dl_success = 1
-        msg = "Song uploaded to the site, I hope to god it's a good one..."
-    except urllib.error.HTTPError as error:
-        errmsg = error.read()
-        msg = "Sorry, " + errmsg.decode('utf-8')
-        dl_success = 0
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(youtubeclip, download=True)
+        except yt_dlp.utils.DownloadError as error:
+            print(f"ytdl failed for {youtubeclip}: {error}")
+            return 0, "Sorry, I couldn't download that. Is the link right?"
+
+        if rejected:
+            return 0, "Sorry, " + rejected[0]
+        if info.get('_type') == 'playlist':
+            entries = [entry for entry in (info.get('entries') or []) if entry]
+            if not entries:
+                return 0, "Sorry, I couldn't find anything to download in that playlist."
+            info = entries[0]
+
+        #yt-dlp extracts the audio after downloading, so the extension isn't known in advance
+        downloaded = [f for f in glob.glob(tempfilename + '*') if not f.endswith('.part')]
+        if not downloaded:
+            return 0, "Sorry, the download didn't produce a file (it may have been too big)."
+        with open(downloaded[0], "rb") as f:
+            input = f.read()
+
+        cliptitle = info['title'] + '.' + info['ext']
+        filedata = base64.urlsafe_b64encode(input).decode('ascii')
+        filedata = dict(filename=cliptitle, filecontents=filedata)
+        filedata = urllib.parse.urlencode(filedata)
+        filedata = filedata.encode('utf-8')
+        request = urllib.request.Request(upload_url, data=filedata, method='POST')
+        try:
+            urllib.request.urlopen(request, timeout=120).close()
+            return 1, "Song uploaded to the site, I hope to god it's a good one..."
+        except urllib.error.HTTPError as error:
+            errmsg = error.read()
+            return 0, "Sorry, " + errmsg.decode('utf-8')
     finally:
-        if filename:
-            os.remove(filename)
-        else:
-            os.remove(tempfilename)
-    return dl_success, msg
+        #Remove everything yt-dlp left behind (download, extracted audio, partial files)
+        for leftover in glob.glob(tempfilename + '*'):
+            os.remove(leftover)
 
 def gbsfm_undo( user_gbsfmid, user_longuid ):
     db = MySQLdb.connect(host=config.mysql_dbhost, user=config.mysql_user, passwd=config.mysql_passwd, db=config.mysql_db, charset="utf8")

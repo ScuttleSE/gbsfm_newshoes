@@ -7,7 +7,12 @@ import asyncio
 import hashlib
 import wa
 import playing
-import urllib.request
+import socket
+import traceback
+
+#Backstop timeout for libraries that don't set one themselves (musicbrainz, coverpy).
+#discord.py's own connections are non-blocking and unaffected.
+socket.setdefaulttimeout(30)
 
 print(config.discord_application_id)
 
@@ -22,12 +27,18 @@ async def run_db(func, *args):
     loop = asyncio.get_running_loop()
     return await loop.run_in_executor(None, func, *args)
 
-#Trigger one of the restart scripts on the controller
-def call_controller(script):
-    try:
-        urllib.request.urlopen(config.controller_url + '/' + script, timeout=30).close()
-    except Exception as e:
-        print(f"Controller call {script} failed: {e}")
+#Only one !ytdl at a time; they're slow and use a lot of memory and disk
+ytdl_lock = asyncio.Lock()
+
+#Log any error from an event handler, and tell the user instead of going quiet
+@client.event
+async def on_error(event, *args, **kwargs):
+    traceback.print_exc()
+    if event == 'on_message' and args:
+        try:
+            await args[0].channel.send("Sorry, something went wrong with that command.")
+        except discord.HTTPException:
+            pass
 
 #Waiting for the bot to log in
 @client.event
@@ -43,7 +54,6 @@ wordlist_roles                 = ["!addrole", "!removerole", "!listroles"]
 wordlist_tokens                = ["!givetokens", "!tokens", "!toucans"]
 wordlist_jingle                = ["!jingle2"]
 wordlist_when                  = ["@when"]
-wordlist_system                = ["!restartbot", "!restartlinkbot", "!restartftp", "!restartirc"]
 wordlist_wa                    = ["@wa"]
 wordlist_vote_list             = ["@v", "@vote"]
 wordlist_stream                = ["!newstreampw", "!getstreampw"]
@@ -53,10 +63,10 @@ wordlist_youtubedl             = ["!youtube", "!ytdl"]
 wordlist_faves                 = ["@fav", "@wuv"]
 wordlist_undo                  = ["!undo"]
 
-standalone_wordlist_all        = wordlist_stoat_list + wordlist_roles + wordlist_tokens + wordlist_jingle + wordlist_when + wordlist_system + wordlist_wa + wordlist_vote_list + wordlist_stream + wordlist_comment + wordlist_hitorshit + wordlist_youtubedl + wordlist_faves + wordlist_undo
+standalone_wordlist_all        = wordlist_stoat_list + wordlist_roles + wordlist_tokens + wordlist_jingle + wordlist_when + wordlist_wa + wordlist_vote_list + wordlist_stream + wordlist_comment + wordlist_hitorshit + wordlist_youtubedl + wordlist_faves + wordlist_undo
 
 #Triggerwords for add-commands
-wordlist_commandtriggers       = ("@a ", "@add ")
+wordlist_commandtriggers       = ["@a", "@add"]
 
 #Add commands
 wordlist_addlist_anyunplayed   = ["anyunplayed", "aup"]
@@ -78,11 +88,6 @@ string_role_added              = "Role added.\nIf you want to remove a role, use
 string_role_removed            = "Role removed.\nIf you want to add a role, use the command !addrole <role>"
 string_unknown_role            = "Unknown role\nIf it is a role you feel should be added, contact an admin"
 string_jingle_deny             = "Thou shall not add jingles!"
-string_restartdiscord          = "Restarting myself..."
-string_restartlinkbot          = "Restarting IRC linkbot..."
-string_restartftp              = "Restarting FTP..."
-string_restartircbot           = "Restarting irc-bot..."
-string_no_restart              = "You're not allowed to fiddle with that. Get an admin to help."
 string_streampw_denied         = "You are not allowed to fiddle with the livestream password! Get an admin to help"
 
 #Check if a string can be converted into a int
@@ -123,8 +128,16 @@ async def on_message(message):
     if str(message.channel.id) in config.discord_ignored_channel_ids: #Don't respond to these channel ids
         return
 
+    #Commands must be the whole first word, so "!shitpost" doesn't trigger "!shit"
+    words = message.content.split(maxsplit=1)
+    cmd = words[0] if words else ''
+    args = words[1].strip() if len(words) > 1 else ''
+
     #Here begins general commandtriggers
-    if message.content.startswith(wordlist_commandtriggers):
+    if cmd in wordlist_commandtriggers:
+        #If we just got "@a" without anything else, just ignore it
+        if not args:
+            return
         authbool, user_gbsfmid, user_apikey, user_shortuid, user_longuid = await run_db(gbsfm.gbsfm_isauthed, message.author.id)
         if authbool == 0:
             await message.channel.send(string_not_authed_response)
@@ -132,12 +145,7 @@ async def on_message(message):
 
         #The user is eligible to run commands, set up a few things we may need
         user_longuid = "<@" + str(message.author.id) + ">"
-        add_line = message.content.split(" ", 1)
-        add_command = add_line[1].strip()
-
-        #If we just got "@a" without anything else, just ignore it
-        if not add_command:
-            return
+        add_command = args
 
         add_success = None
 
@@ -207,45 +215,45 @@ async def on_message(message):
             await message.channel.send(str_addmessage)
 
     #Other commands
-    if any(message.content.startswith(word) for word in standalone_wordlist_all):
+    if cmd in standalone_wordlist_all:
         authbool, user_gbsfmid, user_apikey, user_shortuid, user_longuid = await run_db(gbsfm.gbsfm_isauthed, message.author.id)
         if authbool == 0:
             await message.channel.send(string_not_authed_response)
             return
         #Stoat-stats
-        if any(message.content.startswith(word) for word in wordlist_stoat_list):
+        if cmd in wordlist_stoat_list:
             await message.author.send(await run_db(gbsfm.gbsfm_stoats, user_gbsfmid))
         #Fav current song
-        if any(message.content.startswith(word) for word in wordlist_faves):
+        if cmd in wordlist_faves:
             await message.channel.send(await run_db(gbsfm.gbsfm_addfav, user_gbsfmid, user_longuid))
         #Add/remove/list role(s)
-        if any(message.content.startswith(word) for word in wordlist_roles):
-            if message.content.startswith('!listroles'):
+        if cmd in wordlist_roles:
+            if cmd == '!listroles':
                 await message.author.send(string_available_roles)
                 return
-            rolemessage = message.content.split()
+            role_name = args.split()[0] if args else ''
             role = 0
-            if rolemessage[1] == "he_him":
+            if role_name == "he_him":
                 role = 805517499063468094
-            if rolemessage[1] == "she_her":
+            if role_name == "she_her":
                 role = 805517609310355456
-            if rolemessage[1] == "they_them":
+            if role_name == "they_them":
                 role = 805517633658945576
-            if rolemessage[1] == "sickos":
+            if role_name == "sickos":
                 role = 805749035037622322
             if role != 0:
                 role = discord.utils.get(message.guild.roles, id=role)
-                if message.content.startswith('!addrole'):
+                if cmd == '!addrole':
                     await message.author.add_roles(role)
                     await message.author.send(string_role_added)
-                if message.content.startswith('!removerole'):
+                if cmd == '!removerole':
                     await message.author.remove_roles(role)
                     await message.author.send(string_role_removed)
             else:
                 await message.author.send(string_unknown_role)
         #Give tokens
-        if any(message.content.startswith(word) for word in wordlist_tokens):
-            if message.content.startswith('!givetokens'):
+        if cmd in wordlist_tokens:
+            if cmd == '!givetokens':
                 valid_group = 0
                 for role in message.author.roles:
                     if str(role.id) in list_roles_give_tokens: #Needed role to give tokens
@@ -270,7 +278,7 @@ async def on_message(message):
                 token_response = await run_db(gbsfm.gbsfm_gettokens, user_gbsfmid, user_longuid)
                 await message.channel.send(token_response)
         #Play jingle
-        if any(message.content.startswith(word) for word in wordlist_jingle):
+        if cmd in wordlist_jingle:
             valid_group = 0
             for role in message.author.roles:
                     if str(role.id) in list_roles_play_jingle: #Needed role to play jingle
@@ -285,60 +293,40 @@ async def on_message(message):
             if valid_group == 0:
                 await message.channel.send(string_jingle_deny)
         #Check when your next dong is playing
-        if any(message.content.startswith(word) for word in wordlist_when):
+        if cmd in wordlist_when:
             result, reponsemessage = await run_db(gbsfm.gbsfm_when, user_gbsfmid)
             await message.channel.send(reponsemessage)
-        #Restart stuff
-        if any(message.content.startswith(word) for word in wordlist_system):
-            valid_group = 0
-            for role in message.author.roles:
-                    if str(role.id) in list_roles_system: #Needed role to restart shit
-                        valid_group = 1
-            if valid_group == 1:
-                if message.content.startswith('!restartbot'):
-                    await message.channel.send(string_restartdiscord)
-                    await run_db(call_controller, 'restart-discordbot.sh')
-                elif message.content.startswith('!restartlinkbot'):
-                    await message.channel.send(string_restartlinkbot)
-                    await run_db(call_controller, 'restart-linkbot.sh')
-                elif message.content.startswith('!restartftp'):
-                    await message.channel.send(string_restartftp)
-                    await run_db(call_controller, 'restart-ftp.sh')
-                elif message.content.startswith('!restartirc'):
-                    await message.channel.send(string_restartircbot)
-                    await run_db(call_controller, 'restart-ircbot.sh')
-            else:
-                await message.channel.send(string_no_restart)
         #Wolfram Alpha
-        if any(message.content.startswith(word) for word in wordlist_wa):
-            waquery = message.content.split(" ", 1)
-            await message.channel.send(await run_db(wa.wa_query, waquery[1]))
+        if cmd in wordlist_wa:
+            if not args:
+                await message.channel.send("Usage: @wa <question>")
+            else:
+                await message.channel.send(await run_db(wa.wa_query, args))
         #Voting
-        if any(message.content.startswith(word) for word in wordlist_vote_list):
-            voteparts = message.content.split(" ")
-            votesuccess, returnmessage = await run_db(gbsfm.gbsfm_vote, voteparts[1:], user_gbsfmid, user_apikey)
+        if cmd in wordlist_vote_list:
+            votesuccess, returnmessage = await run_db(gbsfm.gbsfm_vote, args.split(), user_gbsfmid, user_apikey)
             await message.channel.send(returnmessage)
         #Stream password stuff
-        if any(message.content.startswith(word) for word in wordlist_stream):
+        if cmd in wordlist_stream:
             valid_group = 0
             for role in message.author.roles:
                     if str(role.id) in list_roles_system: #Needed role to restart shit
                         valid_group = 1
             if valid_group == 1:
-                if message.content.startswith('!newstreampw'):
+                if cmd == '!newstreampw':
                     streampw = await run_db(gbsfm.gbsfm_streampw, 'set')
-                if message.content.startswith('!getstreampw'):
+                if cmd == '!getstreampw':
                     streampw = await run_db(gbsfm.gbsfm_streampw, 'get')
                 await message.author.send(streampw)
             else:
                 await message.channel.send(string_streampw_denied)
         #Hit or shit
-        if any(message.content.startswith(word) for word in wordlist_hitorshit):
+        if cmd in wordlist_hitorshit:
             user_longuid = "<@" + str(user_longuid) + ">"
-            if message.content.startswith('!hit'):
+            if cmd == '!hit':
                 #print('fart')
                 add_success, str_addmessage, added_songid = await run_db(gbsfm.gbsfm_play, 'highrating', user_gbsfmid, user_apikey, user_longuid, 4.8)
-            elif message.content.startswith('!shit'):
+            elif cmd == '!shit':
                 add_success, str_addmessage, added_songid = await run_db(gbsfm.gbsfm_play, 'lowrating', user_gbsfmid, user_apikey, user_longuid, 2)
             if add_success == 1:
                 msgid = await message.channel.send(str_addmessage)
@@ -346,14 +334,19 @@ async def on_message(message):
             if add_success == 0:
                 msgid = await message.channel.send(str_addmessage)
         #Youtube download
-        if any(message.content.startswith(word) for word in wordlist_youtubedl):
-            msgparts = message.content.split(" ")
-            youtubelink = msgparts[1]
-            print(youtubelink)
-            dl_success, msg = await run_db(gbsfm.gbsfm_ytdlsong, user_gbsfmid, user_apikey, youtubelink)
-            await message.channel.send(msg)
+        if cmd in wordlist_youtubedl:
+            if not args:
+                await message.channel.send("Usage: !ytdl <link> (max " + str(gbsfm.YTDL_MAX_DURATION // 60) + " minutes)")
+            elif ytdl_lock.locked():
+                await message.channel.send("I'm already downloading something, try again in a bit.")
+            else:
+                async with ytdl_lock:
+                    youtubelink = args.split()[0]
+                    print(youtubelink)
+                    dl_success, msg = await run_db(gbsfm.gbsfm_ytdlsong, user_gbsfmid, user_apikey, youtubelink)
+                await message.channel.send(msg)
         #Undo last added dong
-        if any(message.content.startswith(word) for word in wordlist_undo):
+        if cmd in wordlist_undo:
             if user_gbsfmid == '73':
                 msg = 'Yeah, no...'
             else:
@@ -361,8 +354,7 @@ async def on_message(message):
                 msg = await run_db(gbsfm.gbsfm_undo, user_gbsfmid, user_longuid)
             await message.channel.send(msg)
 
-    if message.content.startswith('!idcheck'):
-        print('farts')
+    if cmd == '!idcheck':
         valid_group = 0
         for role in message.author.roles:
             if str(role.id) in list_roles_system: #Needed role to restart shit
@@ -386,7 +378,7 @@ async def on_message(message):
         await run_db(gbsfm.gbsfm_add_botmessage, msgid.id, songid)
 
     #Authing
-    if message.content.startswith('!auth'):
+    if cmd == '!auth':
         newmessage = message.content.split()
         #Remove the message so the API key doesn't stay visible in the channel
         #(not possible in DMs, where only the user can see it anyway)
