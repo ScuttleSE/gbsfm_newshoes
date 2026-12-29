@@ -1,0 +1,8 @@
+discord.py
+mysqlclient
+musicbrainzngs
+coverpy
+wolframalpha
+# default: yt-dlp-ejs (YouTube JS challenges), brotli, websockets, mutagen, ...
+# curl-cffi: browser impersonation, needed by some extractors
+yt-dlp[default,curl-cffi]

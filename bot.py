@@ -7,7 +7,7 @@ import asyncio
 import hashlib
 import wa
 import playing
-import subprocess
+import urllib.request
 
 print(config.discord_application_id)
 
@@ -21,6 +21,13 @@ client = discord.Client(intents=intents)
 async def run_db(func, *args):
     loop = asyncio.get_running_loop()
     return await loop.run_in_executor(None, func, *args)
+
+#Trigger one of the restart scripts on the controller
+def call_controller(script):
+    try:
+        urllib.request.urlopen(config.controller_url + '/' + script, timeout=30).close()
+    except Exception as e:
+        print(f"Controller call {script} failed: {e}")
 
 #Waiting for the bot to log in
 @client.event
@@ -290,16 +297,16 @@ async def on_message(message):
             if valid_group == 1:
                 if message.content.startswith('!restartbot'):
                     await message.channel.send(string_restartdiscord)
-                    await run_db(subprocess.run, ['curl', '-s', 'http://controller/restart-discordbot.sh'])
+                    await run_db(call_controller, 'restart-discordbot.sh')
                 elif message.content.startswith('!restartlinkbot'):
                     await message.channel.send(string_restartlinkbot)
-                    await run_db(subprocess.run, ['curl', '-s', 'http://controller/restart-linkbot.sh'])
+                    await run_db(call_controller, 'restart-linkbot.sh')
                 elif message.content.startswith('!restartftp'):
                     await message.channel.send(string_restartftp)
-                    await run_db(subprocess.run, ['curl', '-s', 'http://controller/restart-ftp.sh'])
+                    await run_db(call_controller, 'restart-ftp.sh')
                 elif message.content.startswith('!restartirc'):
                     await message.channel.send(string_restartircbot)
-                    await run_db(subprocess.run, ['curl', '-s', 'http://controller/restart-ircbot.sh'])
+                    await run_db(call_controller, 'restart-ircbot.sh')
             else:
                 await message.channel.send(string_no_restart)
         #Wolfram Alpha
