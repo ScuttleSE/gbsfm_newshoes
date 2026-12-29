@@ -1,0 +1,6 @@
+discord.py
+mysqlclient
+musicbrainzngs
+coverpy
+wolframalpha
+yt-dlp[default]

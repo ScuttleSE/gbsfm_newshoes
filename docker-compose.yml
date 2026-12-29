@@ -1,0 +1,12 @@
+services:
+  shoes:
+    build: .
+    image: gbsfm-shoes
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      # Put cookies.txt here if !ytdl needs YouTube cookies
+      - ./data:/data
+    # Uncomment if MYSQL_HOST is the Docker host itself (use host.docker.internal)
+    # extra_hosts:
+    #   - "host.docker.internal:host-gateway"

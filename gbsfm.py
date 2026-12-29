@@ -761,7 +761,7 @@ def gbsfm_reactionvote( vote_emoji, message_id, discord_userid_long ):
 
 #Downloads song from youtube, then uploads it to gbsfm
 def gbsfm_ytdlsong( userid, apikey, youtubeclip ):
-    upload_url = "https://gbs.fm/api/upload?userid=" + str(userid) + '&key=' + apikey
+    upload_url = config.gbsfm_baseurl + "/api/upload?userid=" + str(userid) + '&key=' + apikey
     headers = {'Accept': '*/*', 'Content-Type': 'application/x-www-form-urlencoded'}
     tempfilename = '/tmp/ytdlfile.' + str(int(time.time()))
     filename = ''
@@ -769,7 +769,6 @@ def gbsfm_ytdlsong( userid, apikey, youtubeclip ):
     ydl_opts = {
         'outtmpl': tempfilename,
         'format': 'bestaudio/best',
-        'cookiefile': '/shoes/cookies.txt',
         'postprocessors': [{
             'key': 'FFmpegExtractAudio'
         }],
@@ -778,6 +777,8 @@ def gbsfm_ytdlsong( userid, apikey, youtubeclip ):
         # 'username': 'oauth2',
         # 'password': ''
     }
+    if os.path.isfile(config.ytdl_cookiefile):
+        ydl_opts['cookiefile'] = config.ytdl_cookiefile
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(youtubeclip, download=True)
 
