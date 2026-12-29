@@ -783,7 +783,8 @@ def gbsfm_ytdlsong( userid, apikey, youtubeclip ):
             rejected.append("I can't tell how long that clip is, so I won't download it (live streams don't work).")
             return 'unknown duration'
         if duration > YTDL_MAX_DURATION:
-            rejected.append("that clip is " + str(round(duration / 60)) + " minutes long. The limit is " + str(YTDL_MAX_DURATION // 60) + " minutes.")
+            duration = int(duration)
+            rejected.append(f"that clip is {duration // 60}:{duration % 60:02d} long. The limit is {YTDL_MAX_DURATION // 60} minutes.")
             return 'too long'
         return None
 
