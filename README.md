@@ -8,9 +8,13 @@ Anyhoo...this is what we've got.
 
 ```sh
 cp .env.example .env    # then fill in the values
-mkdir -p data           # optional: put cookies.txt here for !ytdl (must be writable by uid 1000)
+mkdir -p data           # put cookies.txt here for !ytdl
+sudo chown 1000 data    # the bot runs as uid 1000 and yt-dlp rewrites the cookies file
 docker compose up -d --build
 ```
+
+The compose file joins the existing external `gbsfm` Docker network, so the bot
+reaches the `mariadb` container by name.
 
 All settings live in `.env` and are read by `config.py`; don't put secrets in `config.py`.
 

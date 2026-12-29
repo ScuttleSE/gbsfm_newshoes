@@ -23,7 +23,7 @@ discord_ignored_ids = _env_list('DISCORD_IGNORED_IDS') #Long discord IDs of user
 discord_ignored_channel_ids = _env_list('DISCORD_IGNORED_CHANNEL_IDS') #Discord IDs of channels the bot should ignore messages from (gbs-fm)
 
 #Database settings
-mysql_dbhost = _env('MYSQL_HOST', 'localhost')
+mysql_dbhost = _env('MYSQL_HOST', 'mariadb')
 mysql_user = _env('MYSQL_USER', 'gbsfm')
 mysql_passwd = _env('MYSQL_PASSWORD')
 mysql_db = _env('MYSQL_DATABASE', 'gbsfm')

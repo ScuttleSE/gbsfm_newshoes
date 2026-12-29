@@ -1,5 +1,5 @@
 # --- Build stage: compile mysqlclient and install dependencies into a venv ---
-FROM python:3.13-slim AS build
+FROM python:3.14-slim AS build
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends build-essential pkg-config default-libmysqlclient-dev && \
@@ -11,7 +11,7 @@ COPY requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
 
 # --- Runtime stage ---
-FROM python:3.13-slim
+FROM python:3.14-slim
 
 LABEL org.opencontainers.image.source="https://github.com/ScuttleSE/gbsfm_newshoes"
 
@@ -25,7 +25,8 @@ COPY --from=build /venv /venv
 ENV PATH=/venv/bin:$PATH \
     PYTHONUNBUFFERED=1
 
-RUN useradd --create-home --uid 1000 shoes && mkdir /data && chown shoes /data
+RUN useradd --create-home --uid 1000 shoes && \
+    mkdir /data /home/shoes/.cache && chown shoes /data /home/shoes/.cache
 WORKDIR /shoes
 COPY *.py /shoes/
 

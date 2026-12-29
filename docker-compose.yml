@@ -4,9 +4,20 @@ services:
     image: gbsfm-shoes
     restart: unless-stopped
     env_file: .env
+    environment:
+      # @when's time calculation assumes this timezone
+      TZ: Europe/Stockholm
     volumes:
-      # Put cookies.txt here if !ytdl needs YouTube cookies
+      # cookies.txt for !ytdl lives here; must be writable by uid 1000 (yt-dlp updates it)
       - ./data:/data
-    # Uncomment if MYSQL_HOST is the Docker host itself (use host.docker.internal)
-    # extra_hosts:
-    #   - "host.docker.internal:host-gateway"
+      # yt-dlp's cache (YouTube challenge solver etc.), kept across rebuilds
+      - ytdl-cache:/home/shoes/.cache
+
+volumes:
+  ytdl-cache:
+
+# Same network as the mariadb container on gbs.fm
+networks:
+  default:
+    name: gbsfm
+    external: true
