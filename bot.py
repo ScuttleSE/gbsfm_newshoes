@@ -5,14 +5,9 @@ import discord
 import gbsfm
 import asyncio
 import hashlib
-import ai
 import wa
 import playing
 import subprocess
-import flight
-import io
-import contextlib
-from collections import deque
 
 print(config.discord_application_id)
 
@@ -49,8 +44,6 @@ wordlist_comment               = ["@comment"]
 wordlist_hitorshit             = ["!hit", "!shit"]
 wordlist_youtubedl             = ["!youtube", "!ytdl"]
 wordlist_faves                 = ["@fav", "@wuv"]
-wordlist_botid                 = ["<@503268924876652544>"] # Discord id for the bot
-wordlist_aichannel             = 1047214372537254020
 wordlist_undo                  = ["!undo"]
 
 standalone_wordlist_all        = wordlist_stoat_list + wordlist_roles + wordlist_tokens + wordlist_jingle + wordlist_when + wordlist_system + wordlist_wa + wordlist_vote_list + wordlist_stream + wordlist_comment + wordlist_hitorshit + wordlist_youtubedl + wordlist_faves + wordlist_undo
@@ -84,9 +77,6 @@ string_restartftp              = "Restarting FTP..."
 string_restartircbot           = "Restarting irc-bot..."
 string_no_restart              = "You're not allowed to fiddle with that. Get an admin to help."
 string_streampw_denied         = "You are not allowed to fiddle with the livestream password! Get an admin to help"
-
-chatgpt_promptlist             = ['NULL', 'NULL', 'NULL', 'NULL', 'NULL', 'NULL', 'NULL', 'NULL', 'NULL', 'NULL']
-chatgpt_promptqueue = deque(chatgpt_promptlist)
 
 #Check if a string can be converted into a int
 def check_int(potential_int):
@@ -135,13 +125,14 @@ async def on_message(message):
 
         #The user is eligible to run commands, set up a few things we may need
         user_longuid = "<@" + str(message.author.id) + ">"
-        string_noplayable = "Sorry " + user_longuid + ", there are no playable dongs."
         add_line = message.content.split(" ", 1)
-        add_command = add_line[1]
+        add_command = add_line[1].strip()
 
         #If we just got "@a" without anything else, just ignore it
-        if add_command == None:
+        if not add_command:
             return
+
+        add_success = None
 
         #Add any unplayed song
         if any(add_command == word for word in wordlist_addlist_anyunplayed):
@@ -200,11 +191,13 @@ async def on_message(message):
             add_success, str_addmessage, added_songid = await run_db(gbsfm.gbsfm_play, 'otherfav', user_gbsfmid, user_apikey, user_longuid, add_command)
 
         #Send response message
-        if add_success == 1:
+        if add_success is None:
+            await message.channel.send("Sorry " + user_longuid + ", I don't know that add command.")
+        elif add_success == 1:
             msgid = await message.channel.send(str_addmessage)
             await run_db(gbsfm.gbsfm_add_botmessage, msgid.id, added_songid)
-        if add_success == 0:
-            msgid = await message.channel.send(str_addmessage)
+        else:
+            await message.channel.send(str_addmessage)
 
     #Other commands
     if any(message.content.startswith(word) for word in standalone_wordlist_all):
@@ -297,16 +290,16 @@ async def on_message(message):
             if valid_group == 1:
                 if message.content.startswith('!restartbot'):
                     await message.channel.send(string_restartdiscord)
-                    subprocess.run(['curl', '-s', 'http://controller/restart-discordbot.sh'])
+                    await run_db(subprocess.run, ['curl', '-s', 'http://controller/restart-discordbot.sh'])
                 elif message.content.startswith('!restartlinkbot'):
                     await message.channel.send(string_restartlinkbot)
-                    subprocess.run(['curl', '-s', 'http://controller/restart-linkbot.sh'])
+                    await run_db(subprocess.run, ['curl', '-s', 'http://controller/restart-linkbot.sh'])
                 elif message.content.startswith('!restartftp'):
                     await message.channel.send(string_restartftp)
-                    subprocess.run(['curl', '-s', 'http://controller/restart-ftp.sh'])
+                    await run_db(subprocess.run, ['curl', '-s', 'http://controller/restart-ftp.sh'])
                 elif message.content.startswith('!restartirc'):
                     await message.channel.send(string_restartircbot)
-                    subprocess.run(['curl', '-s', 'http://controller/restart-ircbot.sh'])
+                    await run_db(subprocess.run, ['curl', '-s', 'http://controller/restart-ircbot.sh'])
             else:
                 await message.channel.send(string_no_restart)
         #Wolfram Alpha
@@ -374,46 +367,12 @@ async def on_message(message):
             print(content[1][3:30])
         else:
             await message.channel.send('Denied')
-    #OpenAI
-    if any(message.content.startswith(word) for word in wordlist_botid):
-        if message.attachments:
-            attachement_url = message.attachments[0].url
-        else:
-            attachement_url = None
-        aichannel = client.get_channel(wordlist_aichannel)
-        print(aichannel)
-        aiquery = message.content.split(" ", 1)
-        chatgpt_promptqueue.popleft() #delete first
-        chatgpt_promptqueue.append(aiquery)
-        response = ai.ai_query(aiquery[1], chatgpt_promptqueue, attachement_url)
-        response_savestring = '*BOT* ' + ' '.join(response)
-        chatgpt_promptqueue.popleft() #delete first
-        chatgpt_promptqueue.append(response_savestring)
-        for chunk in range(0,len(response)):
-            await aichannel.send(response[chunk])
-        print(chatgpt_promptqueue)
-    if message.content.startswith('!nineball'):
-        print(message.content)
-        aiquery = message.content.split("!nineball", 1)[1].strip()
-        response = ai.ai_9ball(aiquery)
-        print(response)
-        await message.channel.send(response)
-    if message.content.startswith('!flight '):
-        flight_number = message.content.split(' ', 1)[1].strip()
-        buf = io.StringIO()
-        try:
-            with contextlib.redirect_stdout(buf):
-                flight.get_flight_info(flight_number, discord=True)
-            await message.channel.send(buf.getvalue())
-        except SystemExit as e:
-            await message.channel.send(str(e))
 
 #Stuff you can do un-authed
 
     #Playing?
     if "playing?" in message.content.lower():
         artwork, textreply, songid = await run_db(playing.playingquestion)
-        em_art = discord.Embed(url=artwork)
         msgid = await message.channel.send(artwork)
         await run_db(gbsfm.gbsfm_add_botmessage, msgid.id, songid)
         msgid = await message.channel.send(textreply)
@@ -422,6 +381,16 @@ async def on_message(message):
     #Authing
     if message.content.startswith('!auth'):
         newmessage = message.content.split()
+        #Remove the message so the API key doesn't stay visible in the channel
+        #(not possible in DMs, where only the user can see it anyway)
+        if message.guild is not None:
+            try:
+                await message.delete()
+            except discord.HTTPException as e:
+                print(f"Could not delete !auth message: {e}")
+        if len(newmessage) < 2:
+            await message.channel.send("Usage: !auth <your gbs.fm API key>")
+            return
         authid = newmessage[1]
         auth_success, auth_message = await run_db(gbsfm.gbsfm_auth, authid, str(message.author), str(message.author.id))
         await message.channel.send(auth_message)
